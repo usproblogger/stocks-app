@@ -1,0 +1,63 @@
+name: Update stock trades (hourly in market hours)
+
+on:
+  schedule:
+    # :45 past each hour, 13:45-21:45 UTC Mon-Fri: covers the 9:30-16:00 ET session in both EST and EDT,
+    # right after each regular-hours hourly bar closes (bars start at :30 ET), plus one run after the close.
+    - cron: "45 13-21 * * 1-5"
+  workflow_dispatch:
+    inputs:
+      force_universe:
+        description: "Rebuild the ticker list now (normally weekly)"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: stocks-data
+  cancel-in-progress: false
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    env:
+      TIME_BUDGET: "3600"     # each step stops starting new downloads after ~1 hour and resumes next run
+      FORCE_UNIVERSE: ${{ inputs.force_universe && '1' || '0' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install yfinance
+        run: pip install --quiet yfinance
+      - name: Restore previous data (candle cache, universe, sectors, earnings) from the data branch
+        run: |
+          mkdir -p out
+          git fetch --depth=1 origin data:data 2>/dev/null && git --work-tree=out checkout data -- . 2>/dev/null || true
+          git reset -q
+          ls -la out out/cache 2>/dev/null || true
+      - name: Universe (Nasdaq Trader symbol lists, liquidity screen; weekly)
+        run: python scripts/universe.py
+      - name: Candles, sectors, earnings dates (incremental)
+        run: python scripts/fetch_stocks.py
+      - name: Trades as games (simulated replay + real trades from data/trades_real.json)
+        run: python scripts/trade_history.py
+      - name: Copy the site into the data branch (GitHub Pages serves it from `data`)
+        run: |
+          cp index.html out/index.html
+          mkdir -p out/data
+          cp data/*.json out/data/
+          touch out/.nojekyll
+      - name: Publish to data branch (one commit, overwritten each time so the repo stays small)
+        run: |
+          cd out
+          rm -rf .git
+          git init -q -b data
+          git config user.name "github-actions[bot]"
+          git config user.email "41898699+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -q -m "Stock data $(date -u +%Y-%m-%dT%H:%MZ)"
+          git push -q --force "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git" data
