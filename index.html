@@ -42,6 +42,20 @@
     .tg-pages { margin: 0.7rem 0; text-align: center; } .tg-pages button { margin: 2px; }
     .tg-legend { margin-top: 1rem; background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 0.8rem 1rem; font-size: 0.8rem; color: var(--muted); }
     .tg-legend h3 { font-size: 0.9rem; color: var(--text); margin-bottom: 0.5rem; }
+    .tg-sortm { display: none; }
+    @media (max-width: 760px) {
+      .tg-wrap { overflow-x: visible; background: transparent; border: 0; }
+      .tg-table thead { display: none; }
+      .tg-table, .tg-table tbody { display: block; }
+      .tg-table tr { display: grid; grid-template-columns: 1fr 1fr; gap: 0.25rem 0.8rem; background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 0.6rem 0.7rem; margin-bottom: 0.55rem; }
+      .tg-table td { border: 0; padding: 0; display: flex; justify-content: space-between; align-items: center; gap: 0.4rem; min-width: 0; }
+      .tg-table td.num { text-align: right; }
+      .tg-table td[data-l]::before { content: attr(data-l); color: var(--muted); font-size: 0.68rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+      .tg-table td.c-trade { grid-column: 1 / -1; display: block; border-bottom: 1px solid var(--border); padding-bottom: 0.35rem; margin-bottom: 0.15rem; }
+      .tg-table td[colspan] { grid-column: 1 / -1; display: block; }
+      .tg-table tr:hover td { background: transparent; }
+      .tg-sortm { display: inline-block; }
+    }
     .tg-legend .grid2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 0.4rem 1.1rem; }
     .tg-legend b { color: var(--text); }
   </style>
@@ -74,6 +88,7 @@
         <select id="edgeMethod"><option value="All">Any method</option></select>
         <select id="edgeType"><option value="All">Stocks + ETFs</option><option value="Stock">Stocks</option><option value="ETF">ETFs</option></select>
         <select id="edgeTf"><option value="All">Hourly + daily</option><option value="1h">Hourly bars</option><option value="1d">Daily bars</option></select>
+        <select class="tg-sortm" id="edgeSortM"></select>
         <input type="search" id="edgeSearch" placeholder="Ticker, e.g. AAPL" />
       </div>
       <div class="tg-wrap"><table class="tg-table"><thead id="edgeHead"></thead><tbody id="edgeBody"><tr><td>Loading...</td></tr></tbody></table></div>
@@ -89,6 +104,7 @@
         <select id="histType"><option value="All">Stocks + ETFs</option><option value="Stock">Stocks</option><option value="ETF">ETFs</option></select>
         <select id="histTf"><option value="All">Hourly + daily</option><option value="1h">Hourly bars</option><option value="1d">Daily bars</option></select>
         <select id="histRes"><option value="All">W and L</option><option value="W">Wins</option><option value="L">Losses</option></select>
+        <select class="tg-sortm" id="histSortM"></select>
         <input type="search" id="histSearch" placeholder="Ticker, e.g. AAPL" />
         <button class="btn" id="histAll" type="button">Load full simulated history</button>
       </div>
@@ -120,6 +136,13 @@
         METHODS.forEach(([k, n]) => { const o = document.createElement("option"); o.value = k; o.textContent = n; s.appendChild(o); });
       });
 
+      ["edge", "hist"].forEach(w => {
+        const s = document.getElementById(w + "SortM");
+        [["composite", -1, "Sort: Composite high"], ["opened_chicago", -1, "Sort: Newest"], ["opened_chicago", 1, "Sort: Oldest"], ["tk", 1, "Sort: Ticker A-Z"], ["result", 1, "Sort: Result"]]
+          .forEach(([k, d, n]) => { const o = document.createElement("option"); o.value = k + "|" + d; o.textContent = n; s.appendChild(o); });
+        s.value = sortState[w].k + "|" + sortState[w].d;
+        s.addEventListener("change", () => { const [k, d] = s.value.split("|"); sortState[w] = { k, d: +d }; pageOf[w] = 1; w === "edge" ? renderEdge() : renderHist(); });
+      });
       const pill = v => v == null ? '<span class="tg-small">–</span>' : '<span class="pill ' + (v >= 70 ? "s-hi" : v >= 50 ? "s-mid" : "s-lo") + '">' + v + "</span>";
       const rec = r => r ? r.w + "-" + r.l + (r.win_rate != null ? " (" + r.win_rate + "%)" : "") : "0-0";
       const nf = n => Number(n || 0).toLocaleString();
@@ -158,9 +181,9 @@
           (r.r != null ? '<div class="tg-small">' + sgn(r.r) + "R" + (r.gap ? " · gap fill" : "") + "</div>" : "") +
           (r.closed_chicago ? '<div class="tg-small">' + esc(r.closed_chicago) + "</div>" : "") +
           (r.graded_by ? '<div class="tg-small" title="' + esc(r.graded_by) + '">graded: ' + (r.graded_by.startsWith("Hark") ? "broker" : "prices") + "</div>" : "");
-        return "<tr><td>" + trade + "</td><td>" + opened + "</td><td>" + by + "</td>" +
-          METHODS.concat(CONTEXT).map(([k]) => '<td class="num">' + pill((r.scores || {})[k]) + "</td>").join("") +
-          '<td class="num">' + pill(r.composite) + "</td><td>" + res + '</td><td><span class="pill src-' + r.src + '">' + r.src + "</span></td></tr>";
+        return '<tr><td class="c-trade">' + trade + '</td><td data-l="Opened (CT)">' + opened + '</td><td data-l="Triggered By">' + by + "</td>" +
+          METHODS.concat(CONTEXT).map(([k, n]) => '<td class="num" data-l="' + n + '">' + pill((r.scores || {})[k]) + "</td>").join("") +
+          '<td class="num" data-l="Composite Edge">' + pill(r.composite) + '</td><td data-l="Result">' + res + '</td><td data-l="Source"><span class="pill src-' + r.src + '">' + r.src + "</span></td></tr>";
       }
       function filt(rows, p) {
         const v = id => document.getElementById(p + id).value;
