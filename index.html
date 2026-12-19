@@ -29,7 +29,7 @@
     .tg-wrap { overflow-x: auto; background: var(--card); border: 1px solid var(--border); border-radius: 10px; }
     .tg-table { width: 100%; border-collapse: collapse; font-size: 0.8rem; }
     .tg-table th, .tg-table td { padding: 0.45rem 0.4rem; border-bottom: 1px solid var(--border); text-align: left; vertical-align: top; }
-    .tg-table th { background: #182130; color: var(--muted); font-weight: 600; cursor: pointer; user-select: none; white-space: normal; line-height: 1.15; font-size: 0.74rem; }
+    .tg-table th { background: #182130; color: var(--muted); font-weight: 600; cursor: pointer; user-select: none; white-space: nowrap; line-height: 1.2; font-size: 0.74rem; text-align: center; vertical-align: bottom; }
     .tg-table th:hover { color: var(--text); }
     .tg-table tr:hover td { background: #192233; }
     .tg-table td.num { text-align: center; }
@@ -153,10 +153,11 @@
         if (["tk", "opened_chicago", "composite", "result", "src"].includes(k)) return r[k];
         return (r.scores || {})[k];
       }
+      const TWO = { opened_chicago: "Opened|(CT)", by: "Triggered|By", bos_retest: "BoS|Retest", trend_pullback: "Trend|Pullback", mean_reversion: "RSI|Fade", rel_strength: "Rel. Str.|vs SPY", sector_trend: "Sector|Trend", market_trend: "Market|Trend", earnings_risk: "Earnings|Risk", composite: "Composite|Edge" };
       function head(id, which) {
         const st = sortState[which];
         document.getElementById(id).innerHTML = "<tr>" + COLS.map(([k, n]) =>
-          '<th data-k="' + k + '" data-w="' + which + '">' + n + (st.k === k ? (st.d > 0 ? " ▲" : " ▼") : "") + "</th>").join("") + "</tr>";
+          '<th data-k="' + k + '" data-w="' + which + '">' + (TWO[k] || n).replace("|", "<br>") + (st.k === k ? (st.d > 0 ? " ▲" : " ▼") : "") + "</th>").join("") + "</tr>";
       }
       function sorted(rows, which) {
         const { k, d } = sortState[which];
