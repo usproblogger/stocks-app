@@ -78,6 +78,7 @@
       <div class="tabs">
         <button class="tab-btn active" type="button" data-tab="edgeView">Trade Edge</button>
         <button class="tab-btn" type="button" data-tab="histView">Trade History</button>
+        <button class="tab-btn" type="button" data-tab="shortView">Shorts</button>
       </div>
     </header>
 
@@ -112,6 +113,24 @@
       <div class="tg-pages" id="histPages"></div>
       <div class="tg-legend" id="histLegend"></div>
     </section>
+
+    <section id="shortView" class="view">
+      <div class="tg-rec" id="shortRec">Loading trades...</div>
+      <div class="tg-bar">
+        <select id="shortMode"><option value="Open">Open shorts</option><option value="Graded">Graded shorts</option></select>
+        <select id="shortSrc"><option value="All">Real + Simulated</option><option value="Real">Real only</option><option value="Simulated">Simulated only</option></select>
+        <select id="shortMethod"><option value="All">Any method</option></select>
+        <select id="shortType"><option value="All">Stocks + ETFs</option><option value="Stock">Stocks</option><option value="ETF">ETFs</option></select>
+        <select id="shortTf"><option value="All">Hourly + daily</option><option value="1h">Hourly bars</option><option value="1d">Daily bars</option></select>
+        <select id="shortRes"><option value="All">W and L</option><option value="W">Wins</option><option value="L">Losses</option></select>
+        <select class="tg-sortm" id="shortSortM"></select>
+        <input type="search" id="shortSearch" placeholder="Ticker, e.g. AAPL" />
+        <button class="btn" id="shortAll" type="button">Load full simulated history</button>
+      </div>
+      <div class="tg-wrap"><table class="tg-table"><thead id="shortHead"></thead><tbody id="shortBody"><tr><td>Loading...</td></tr></tbody></table></div>
+      <div class="tg-pages" id="shortPages"></div>
+      <div class="tg-legend" id="shortLegend"></div>
+    </section>
   </div>
 
   <script>
@@ -122,8 +141,8 @@
       const esc = t => String(t == null ? "" : t).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
       const get = path => window.ST_BASE.then(b => fetch(b + path + "?t=" + Math.floor(Date.now() / 6e5))).then(r => { if (!r.ok) throw new Error(path + " " + r.status); return r.json(); });
       let T = null, HIST = null;
-      const pageOf = { edge: 1, hist: 1 };
-      const sortState = { edge: { k: "composite", d: -1 }, hist: { k: "opened_chicago", d: -1 } };
+      const pageOf = { edge: 1, hist: 1, short: 1 };
+      const sortState = { edge: { k: "composite", d: -1 }, hist: { k: "opened_chicago", d: -1 }, short: { k: "composite", d: -1 } };
       const PER = 100;
 
       document.querySelectorAll(".tab-btn").forEach(btn => btn.addEventListener("click", () => {
@@ -131,17 +150,17 @@
         document.querySelectorAll(".view").forEach(v => v.classList.remove("active"));
         btn.classList.add("active"); document.getElementById(btn.dataset.tab).classList.add("active");
       }));
-      ["edgeMethod", "histMethod"].forEach(id => {
+      ["edgeMethod", "histMethod", "shortMethod"].forEach(id => {
         const s = document.getElementById(id);
         METHODS.forEach(([k, n]) => { const o = document.createElement("option"); o.value = k; o.textContent = n; s.appendChild(o); });
       });
 
-      ["edge", "hist"].forEach(w => {
+      ["edge", "hist", "short"].forEach(w => {
         const s = document.getElementById(w + "SortM");
         [["composite", -1, "Sort: Composite high"], ["opened_chicago", -1, "Sort: Newest"], ["opened_chicago", 1, "Sort: Oldest"], ["tk", 1, "Sort: Ticker A-Z"], ["result", 1, "Sort: Result"]]
           .forEach(([k, d, n]) => { const o = document.createElement("option"); o.value = k + "|" + d; o.textContent = n; s.appendChild(o); });
         s.value = sortState[w].k + "|" + sortState[w].d;
-        s.addEventListener("change", () => { const [k, d] = s.value.split("|"); sortState[w] = { k, d: +d }; pageOf[w] = 1; w === "edge" ? renderEdge() : renderHist(); });
+        s.addEventListener("change", () => { const [k, d] = s.value.split("|"); sortState[w] = { k, d: +d }; pageOf[w] = 1; rerender(w); });
       });
       const pill = v => v == null ? '<span class="tg-small">–</span>' : '<span class="pill ' + (v >= 70 ? "s-hi" : v >= 50 ? "s-mid" : "s-lo") + '">' + v + "</span>";
       const rec = r => r ? r.w + "-" + r.l + (r.win_rate != null ? " (" + r.win_rate + "%)" : "") : "0-0";
@@ -190,10 +209,10 @@
         const v = id => document.getElementById(p + id).value;
         const src = v("Src"), m = v("Method"), ty = v("Type"), tf = v("Tf");
         const q = v("Search").trim().toUpperCase().replace(/\s/g, "");
-        const res = p === "hist" ? v("Res") : "All";
+        const res = p === "hist" || (p === "short" && v("Mode") === "Graded") ? v("Res") : "All";
         return rows.filter(r => (src === "All" || r.src === src) && (m === "All" || (r.by || []).includes(m)) &&
           (ty === "All" || (ty === "ETF") === !!r.etf) && (tf === "All" || r.tf === tf) &&
-          (!q || r.tk.includes(q)) && (res === "All" || r.result === res));
+          (!q || r.tk.includes(q)) && (res === "All" || r.result === res) && (p !== "short" || r.side === "Sell"));
       }
       function simLine(S) {
         return "<span class='big'>Simulated " + rec(S) + "</span> " + nf(S.trades) + " trades, " + esc((S.from || "").slice(0, 10)) + " to " + esc((S.to || "").slice(0, 10)) +
@@ -250,18 +269,44 @@
         const real = (T.real || []).filter(r => r.result !== "Open");
         renderTable("hist", real.concat(HIST || T.simulated_recent || []), "No graded trades match.");
       }
+      function rerender(w) { w === "edge" ? renderEdge() : w === "hist" ? renderHist() : renderShort(); }
+      function renderShort() {
+        if (!T) return;
+        const open = document.getElementById("shortMode").value === "Open";
+        document.getElementById("shortRes").style.display = open ? "none" : "";
+        document.getElementById("shortAll").style.display = open || HIST ? "none" : "";
+        const S = T.summary.short, L = T.summary.long;
+        let h = "";
+        if (S) {
+          h += "<span class='big'>Simulated shorts " + rec(S) + "</span> " + nf(S.trades) + " trades" + (S.open ? ", " + nf(S.open) + " open" : "") + " · net " + sgn(S.net_r) + "R" +
+            (L ? '<div class="sub">Longs for comparison: ' + rec(L) + " · net " + sgn(L.net_r) + "R</div>" : "") +
+            '<div class="sub">Shorts by method: ' + METHODS.map(([k, n]) => n + " " + rec(S.by_method[k]) + " net " + sgn(S.by_method[k].net_r) + "R").join(" · ") + "</div>" +
+            '<div class="sub">Hourly ' + rec(S.by_timeframe["1h"]) + " · Daily " + rec(S.by_timeframe["1d"]) + " · Stocks " + rec(S.by_type.Stock) + " · ETFs " + rec(S.by_type.ETF) + "</div>" +
+            '<div class="sub">Shorts by Composite Edge: ' + Object.entries(S.by_composite || {}).map(([b, r]) => b + ": " + rec(r)).join(" · ") + "</div>" +
+            '<div class="sub">Shorts by market: ' + Object.entries(S.by_market || {}).map(([b, r]) => b + " " + rec(r) + " net " + sgn(r.net_r) + "R").join(" · ") + "</div>";
+        } else h += "<span class='big'>Short-only record</span> appears after the next data update.";
+        const realS = (T.real || []).filter(r => r.side === "Sell");
+        h += '<div class="sub">Real shorts: ' + realS.length + ". With a target twice the stop, breakeven is a 33.3% win rate before costs.</div>" +
+          (open ? "" : '<div class="sub">' + (HIST ? "Showing every graded simulated short." : "Showing the latest " + nf((T.simulated_recent_short || []).length) + " graded simulated shorts.") + "</div>");
+        document.getElementById("shortRec").innerHTML = h;
+        const rows = open ? realS.filter(r => r.result === "Open").concat(T.simulated_open || [])
+          : realS.filter(r => r.result !== "Open").concat(HIST || T.simulated_recent_short || (T.simulated_recent || []));
+        renderTable("short", rows, open ? "No open shorts match." : "No graded shorts match.");
+      }
       document.addEventListener("click", e => {
         const pg = e.target.closest("button[data-pg]");
-        if (pg) { pageOf[pg.dataset.w] = +pg.dataset.pg; pg.dataset.w === "edge" ? renderEdge() : renderHist(); return; }
+        if (pg) { pageOf[pg.dataset.w] = +pg.dataset.pg; rerender(pg.dataset.w); return; }
         const th = e.target.closest("th[data-w]"); if (!th) return;
         const st = sortState[th.dataset.w];
         if (st.k === th.dataset.k) st.d = -st.d; else { st.k = th.dataset.k; st.d = ["tk", "src", "by"].includes(st.k) ? 1 : -1; }
-        th.dataset.w === "edge" ? renderEdge() : renderHist();
+        rerender(th.dataset.w);
       });
+      ["Mode", "Src", "Method", "Type", "Tf", "Res", "Search"].forEach(s => document.getElementById("short" + s).addEventListener("input", () => { pageOf.short = 1; renderShort(); }));
       ["Src", "Method", "Type", "Tf", "Search"].forEach(s => document.getElementById("edge" + s).addEventListener("input", () => { pageOf.edge = 1; renderEdge(); }));
       ["Src", "Method", "Type", "Tf", "Res", "Search"].forEach(s => document.getElementById("hist" + s).addEventListener("input", () => { pageOf.hist = 1; renderHist(); }));
+      document.getElementById("shortAll").addEventListener("click", () => document.getElementById("histAll").click());
       document.getElementById("histAll").addEventListener("click", async e => {
-        const btn = e.target; btn.disabled = true; btn.textContent = "Loading...";
+        const btn = document.getElementById("histAll"); if (HIST) return; btn.disabled = true; btn.textContent = "Loading...";
         try {
           const h = await get("trades_history.json");
           const ix = Object.fromEntries(h.cols.map((c, i) => [c, i]));
@@ -272,7 +317,7 @@
               opened_chicago: a[ix.opened_chicago], by: a[ix.by] ? a[ix.by].split(",") : [], scores: sc, composite: a[ix.composite],
               result: a[ix.result], closed_chicago: a[ix.closed_chicago], r: a[ix.r] };
           });
-          btn.textContent = "Full history loaded (" + nf(HIST.length) + ")"; pageOf.hist = 1; renderHist();
+          btn.textContent = "Full history loaded (" + nf(HIST.length) + ")"; pageOf.hist = 1; pageOf.short = 1; renderHist(); renderShort();
         } catch (err) { btn.disabled = false; btn.textContent = "Load full simulated history (retry)"; }
       });
 
@@ -296,13 +341,21 @@
         "The list of tickers is today's liquid names, so older results leave out companies that have since shrunk or delisted. A study tool. <b>Not financial advice.</b></p>";
       document.getElementById("edgeLegend").innerHTML = legend;
       document.getElementById("histLegend").innerHTML = legend;
+      document.getElementById("shortLegend").innerHTML = '<h3>Shorting, before you trade</h3><div class="grid2">' +
+        "<div><b>What a short is.</b> You sell borrowed shares and buy them back later. You win when the price falls to the target, and lose when it rises to the stop.</div>" +
+        "<div><b>Account.</b> Shorting needs a margin account with short selling enabled at your broker. Cash accounts and IRAs can't short.</div>" +
+        "<div><b>Borrow.</b> Not every stock can be borrowed. Hard-to-borrow names charge a daily fee, and the broker can recall shares. These results leave borrow fees out.</div>" +
+        "<div><b>Dividends.</b> A short pays out any dividend issued while it's open. These results leave dividends out.</div>" +
+        "<div><b>Gaps.</b> A stock can gap far past the stop overnight, so a loss can be much bigger than 1R. Short losses have no ceiling.</div>" +
+        "<div><b>Short-sale rule.</b> After a 10% drop in a day, new shorts can only fill above the best bid for the rest of that day and the next.</div>" +
+        "</div>" + legend.replace("<h3>How to read this</h3>", '<h3 style="margin-top:0.8rem;">How to read the table</h3>');
 
       async function load() {
         try { T = await get("trades.json"); } catch (e) {
-          ["edgeRec", "histRec"].forEach(id => document.getElementById(id).textContent = "Trades file not published yet (it is built by the data workflow).");
+          ["edgeRec", "histRec", "shortRec"].forEach(id => document.getElementById(id).textContent = "Trades file not published yet (it is built by the data workflow).");
           return;
         }
-        renderEdge(); renderHist();
+        renderEdge(); renderHist(); renderShort();
       }
       load();
       setInterval(load, 10 * 60 * 1000);

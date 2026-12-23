@@ -297,6 +297,16 @@ summary = {
                   "gap_fills": sum(1 for r in graded if r.get("gap")), "skipped_stop_too_tight": skipped},
     "real": {**record(real), "trades": len(real)},
 }
+shorts = [r for r in sim if r["side"] == "Sell"]
+summary["short"] = {**record(shorts), "trades": len(shorts),
+                    "by_method": {m: record([r for r in shorts if m in r["by"]]) for m in METHODS},
+                    "by_timeframe": {tf: record([r for r in shorts if r["tf"] == tf]) for tf in ("1h", "1d")},
+                    "by_type": {"Stock": record([r for r in shorts if not r["etf"]]), "ETF": record([r for r in shorts if r["etf"]])},
+                    "by_composite": {b: record([r for r in shorts if r["composite"] is not None and lo <= r["composite"] < hi])
+                                     for b, lo, hi in (("70+", 70, 101), ("60-69", 60, 70), ("50-59", 50, 60), ("under 50", 0, 50))},
+                    "by_market": {b: record([r for r in shorts if (r["scores"].get("market_trend") is not None) and lo <= r["scores"]["market_trend"] < hi])
+                                  for b, lo, hi in (("market falling (50+)", 50, 101), ("market rising (under 50)", 0, 50))}}
+summary["long"] = record([r for r in sim if r["side"] == "Buy"])
 uc = uni.get("counts", {})
 rules = {"stop_atr": STOP_ATR, "target_atr": TARGET_ATR, "cost_per_side_pct": {k: v * 100 for k, v in COST.items()}, "commission": 0,
          "min_stop_in_costs": MIN_RISK_COSTS,
@@ -304,9 +314,10 @@ rules = {"stop_atr": STOP_ATR, "target_atr": TARGET_ATR, "cost_per_side_pct": {k
                       "replayed": len(CAND), "replayed_hourly": sum(1 for v in CAND.values() if v[0] == "1h"),
                       "replayed_daily": sum(1 for v in CAND.values() if v[0] == "1d")}}
 recent = sorted(graded, key=lambda r: r["opened_chicago"], reverse=True)[:1500]
+recent_short = sorted([r for r in graded if r["side"] == "Sell"], key=lambda r: r["opened_chicago"], reverse=True)[:1500]
 open_sim = [r for r in sim if r["result"] == "Open"]
 jsave(os.path.join(OUT, "trades.json"), {"generated": int(NOW), "generated_chicago": chi(NOW), "summary": summary, "rules": rules,
-                                         "real": real, "simulated_open": open_sim, "simulated_recent": recent,
+                                         "real": real, "simulated_open": open_sim, "simulated_recent": recent, "simulated_recent_short": recent_short,
                                          "simulated_graded_total": len(graded)})
 COLS = ["tk", "etf", "tf", "side", "entry", "stop", "target", "opened_chicago", "by", *METHODS, *CONTEXT, "composite", "result", "closed_chicago", "r"]
 rows = [[r["tk"], 1 if r["etf"] else 0, r["tf"], r["side"], r["entry"], r["stop"], r["target"], r["opened_chicago"], ",".join(r["by"]),
