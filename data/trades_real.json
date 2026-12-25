@@ -1,0 +1,5 @@
+{
+ "note": "Real stock/ETF trades, hand-maintained by Hark. Ticker, side (Buy, or Sell = short), entry, stop, target, open time (America/Chicago, YYYY-MM-DD HH:MM) and result only. Never sizes, balances or account numbers. result: Open, W or L. Leave Open to let the workflow grade it from prices (target first = W, stop first = L); set W/L with closed_chicago to override.",
+ "example": {"id": "R1", "ticker": "AAPL", "side": "Buy", "entry": 200.0, "stop": 195.0, "target": 210.0, "opened_chicago": "2026-12-18 10:05", "result": "Open"},
+ "trades": []
+}
